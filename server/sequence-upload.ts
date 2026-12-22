@@ -1,7 +1,8 @@
 import express, { type Express } from "express";
 import { gunzipSync } from "node:zlib";
 
-import { requireCurrentConsent } from "./consent-service";
+import { getCurrentConsent, requireCurrentConsent } from "./consent-service";
+import { requestDeletion } from "./data-deletion-service";
 import { computeSignerBaseline } from "./nmm/baseline";
 import { detectNmms } from "./nmm/rules";
 import { putLandmarkSequence, sequenceObjectKey } from "./sequence-storage";
@@ -115,6 +116,16 @@ export function registerSequenceUploadRoute(app: Express) {
         sizeBytes: stored.sizeBytes,
         detections,
       });
+
+      // A withdrawal can land while this upload is in flight, after the check
+      // above and after its deletion ran. Without this, the sequence would
+      // outlive the withdrawal that should have taken it. Only a withdrawal
+      // counts here - no unwithdrawn grant left - not a consent-version bump.
+      if ((await getCurrentConsent(signer!.id)) === null) {
+        await requestDeletion(signer!.id);
+        res.status(403).json({ error: "Research consent is required before capture." });
+        return;
+      }
 
       res.status(201).json({
         sessionId: session!.id,

@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import { BASELINE_RULE_VERSION } from "../server/nmm/thresholds";
 import { CURRENT_CONSENT_VERSION } from "../server/consent-service";
+import { pendingDeletionSignerIds } from "../server/data-deletion-service";
 import { buildElanTiers, buildTrainingJsonl, collectExportRows, exportManifest } from "../server/export-service";
 import type { Split } from "../server/split-service";
 
@@ -77,6 +78,15 @@ async function main() {
       `\n  WARNING: ${empty.join(" and ")} contain no sessions. ` +
         "Metrics computed against an empty split are meaningless. " +
         "Check that enough signers have contributed and that splits were assigned.",
+    );
+  }
+  // Those signers are already excluded above; this says why some data that
+  // still exists in storage is absent, and that deletion is not finished.
+  const owed = (await pendingDeletionSignerIds()).size;
+  if (owed > 0) {
+    console.warn(
+      `  ${owed} withdrawn signer(s) still have deletion owed. They are excluded from this ` +
+        "export; run `pnpm deletions:retry` to finish deleting their data.",
     );
   }
   if (manifest.seed === "unset") {

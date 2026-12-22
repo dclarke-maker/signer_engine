@@ -421,7 +421,7 @@ The native system font is retained for familiar iOS reading rhythm, with a 30-po
 
 ### 12.2 Consent
 
-Consent is a **record**, not a checkbox in copy. It is versioned, scoped, timestamped, and revocable, and capture is unreachable without a current grant. Withdrawal is reachable from Settings and from the Consent screen, and marks the participant's contributions for exclusion from export while preserving the audit trail. Ethics approval is obtained during Phase 1 alongside NDFN coordination; the consent version in force is recorded on every grant so that a protocol amendment does not retroactively reinterpret earlier agreement.
+Consent is a **record**, not a checkbox in copy. It is versioned, scoped, timestamped, and revocable, and capture is unreachable without a current grant. Withdrawal is reachable from Settings and from the Consent screen. It deletes the participant's landmark-sequence objects and every research row derived from their signing (capture sessions, sequence metadata, non-manual marker tags, translation jobs, the feedback votes and ratings on them, and the split assignment), and keeps them out of every dataset prepared afterwards; results already published or a model already trained cannot be changed. The consent records, including the withdrawal time, and a `data_deletion_requests` row recording what was deleted and when are kept as the audit trail. The signer account is kept: it is identity rather than research data, and the audit trail refers to it. A storage fault cannot cancel a deletion: the withdrawal and the deletion request commit before any deletion is attempted, research rows are removed only once every object is confirmed gone, and an unfinished request is retried by a server sweep until it completes. Re-consent is refused while a deletion is still owed. Ethics approval is obtained during Phase 1 alongside NDFN coordination; the consent version in force is recorded on every grant so that a protocol amendment does not retroactively reinterpret earlier agreement.
 
 ### 12.3 Signer-Independent Partitioning
 
@@ -444,7 +444,7 @@ Phase 3 requires the corpus to leave the system for ELAN annotation and ISL pre-
 - **Training export** — per-split JSONL: landmark sequence reference, prompt text, category, NMM tags, extractor and rule versions.
 - **ELAN export** — sentence-level tiers with temporal boundaries and NMM annotations, so the linguistic team can inspect and correct heuristic output in their own tooling.
 - **Feedback export** — votes and Likert ratings joined to translation jobs and split assignment, used to prioritize retraining samples.
-- Exports carry a manifest recording the seed, the rule version, the extractor version, and the consent state at export time. Withdrawn participants are excluded at the query, not filtered downstream.
+- Exports carry a manifest recording the seed, the rule version, the extractor version, and the consent state at export time. Withdrawn participants are excluded at the query, not filtered downstream; this is the second guard behind deletion, and also excludes any signer whose deletion is still being retried.
 
 ### 12.5 Retention
 

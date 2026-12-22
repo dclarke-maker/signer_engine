@@ -33,6 +33,7 @@ import {
 import {
   CONSENT_SCOPES,
   CURRENT_CONSENT_VERSION,
+  DeletionPendingError,
   getCurrentConsent,
   grantConsent,
   isConsentCurrent,
@@ -40,6 +41,7 @@ import {
   requireCurrentConsent,
   withdrawConsent,
 } from "./consent-service";
+import { getPendingDeletion } from "./data-deletion-service";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { getWorkflowConfig } from "./workflow-config";
@@ -173,6 +175,7 @@ export const appRouter = router({
           granted: false,
           consentVersion: CURRENT_CONSENT_VERSION,
           scopes: [] as string[],
+          deletionPending: false,
         };
       }
       const record = await getCurrentConsent(signer.id);
@@ -180,6 +183,8 @@ export const appRouter = router({
         granted: isConsentCurrent(record),
         consentVersion: CURRENT_CONSENT_VERSION,
         scopes: record ? parseScopes(record.scopes) : ([] as string[]),
+        /** True while a withdrawal's deletion is still owed and being retried. */
+        deletionPending: (await getPendingDeletion(signer.id)) !== null,
       };
     }),
     grant: publicProcedure
@@ -197,7 +202,14 @@ export const appRouter = router({
             message: "Sign in before granting consent.",
           });
         }
-        return grantConsent({ signerId: signer.id, ...input });
+        try {
+          return await grantConsent({ signerId: signer.id, ...input });
+        } catch (error) {
+          if (error instanceof DeletionPendingError) {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: error.message });
+          }
+          throw error;
+        }
       }),
     withdraw: publicProcedure.mutation(async ({ ctx }) => {
       const signer = await signerFromContext(ctx);
@@ -207,6 +219,9 @@ export const appRouter = router({
           message: "Sign in before withdrawing consent.",
         });
       }
+      // Records the withdrawal, then deletes the signer's research data. A
+      // storage fault leaves the deletion pending and retried, never skipped;
+      // the result says which, and calling this again retries it.
       return withdrawConsent(signer.id);
     }),
   }),
@@ -299,6 +314,15 @@ export const appRouter = router({
           throw new TRPCError({
             code: "UNAUTHORIZED",
             message: "Sign in before skipping.",
+          });
+        }
+        // A skip is a research row too; it is not collected without consent.
+        try {
+          await requireCurrentConsent(signer.id);
+        } catch {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Research consent is required before capture.",
           });
         }
         return skipPrompt({ signerId: signer.id, ...input });

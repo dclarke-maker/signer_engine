@@ -38,8 +38,16 @@ function createClient() {
   });
 }
 
+/**
+ * Every object for one signer lives under this prefix. The trailing slash is
+ * load-bearing: without it, signer 1's prefix would also match signer 12's.
+ */
+export function signerSequencePrefix(signerId: number) {
+  return `sequences/signer-${signerId}/`;
+}
+
 export function sequenceObjectKey(input: { signerId: number; sessionId: string }) {
-  return `sequences/signer-${input.signerId}/${input.sessionId}.json.gz`;
+  return `${signerSequencePrefix(input.signerId)}${input.sessionId}.json.gz`;
 }
 
 /**
@@ -72,4 +80,30 @@ export async function putLandmarkSequence(input: { key: string; data: Uint8Array
 export async function getLandmarkSequenceUrl(key: string, ttlSeconds = 300) {
   assertStorageConfig();
   return createClient().presignedGetObject(bucketName, key, ttlSeconds);
+}
+
+/**
+ * Lists every stored key under a signer's prefix, including any object whose
+ * database row was never written (an upload interrupted between the put and
+ * the insert). Deletion on withdrawal relies on this to leave nothing behind.
+ */
+export async function listSignerSequenceKeys(signerId: number): Promise<string[]> {
+  assertStorageConfig();
+  const client = createClient();
+  // A bucket that was never created holds nothing to delete. Production
+  // buckets are provisioned out of band, so this only short-circuits locally.
+  if (!isHetzner() && !(await client.bucketExists(bucketName))) return [];
+
+  const keys: string[] = [];
+  const stream = client.listObjectsV2(bucketName, signerSequencePrefix(signerId), true);
+  for await (const item of stream as AsyncIterable<{ name?: string }>) {
+    if (item.name) keys.push(item.name);
+  }
+  return keys;
+}
+
+/** Idempotent: removing a key that is already gone succeeds. */
+export async function removeLandmarkSequence(key: string): Promise<void> {
+  assertStorageConfig();
+  await createClient().removeObject(bucketName, key);
 }

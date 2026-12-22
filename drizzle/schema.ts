@@ -223,6 +223,31 @@ export const splitAssignments = mysqlTable("split_assignments", {
   assignedAt: timestamp("assignedAt").defaultNow().notNull(),
 });
 
+/**
+ * One row per withdrawal, recording that the signer's research data was asked
+ * to be deleted and whether it has been. A row with no completedAt is still
+ * owed: object storage refused part of it, and the retry sweep comes back to
+ * it. Rows are kept after completion, alongside consent_records, so the audit
+ * trail shows what was deleted and when without holding the data itself.
+ */
+export const dataDeletionRequests = mysqlTable(
+  "data_deletion_requests",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    signerId: int("signerId").notNull(),
+    requestedAt: timestamp("requestedAt").defaultNow().notNull(),
+    completedAt: timestamp("completedAt"),
+    attempts: int("attempts").default(0).notNull(),
+    lastAttemptAt: timestamp("lastAttemptAt"),
+    /** Why the last attempt stopped short. Never holds data or credentials. */
+    lastError: varchar("lastError", { length: 512 }),
+    objectsDeleted: int("objectsDeleted").default(0).notNull(),
+    objectsRemaining: int("objectsRemaining").default(0).notNull(),
+    rowsDeleted: int("rowsDeleted").default(0).notNull(),
+  },
+  (table) => [index("data_deletion_signer_idx").on(table.signerId)],
+);
+
 export type SentencePrompt = typeof sentencePrompts.$inferSelect;
 export type ConsentRecord = typeof consentRecords.$inferSelect;
 export type CaptureSession = typeof captureSessions.$inferSelect;
@@ -232,3 +257,4 @@ export type TranslationJob = typeof translationJobs.$inferSelect;
 export type FeedbackVoteRow = typeof feedbackVotes.$inferSelect;
 export type QualitativeRating = typeof qualitativeRatings.$inferSelect;
 export type SplitAssignment = typeof splitAssignments.$inferSelect;
+export type DataDeletionRequest = typeof dataDeletionRequests.$inferSelect;

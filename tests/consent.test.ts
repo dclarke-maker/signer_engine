@@ -75,6 +75,7 @@ describe("consent router", () => {
       granted: false,
       consentVersion: CURRENT_CONSENT_VERSION,
       scopes: [],
+      deletionPending: false,
     });
   });
 
