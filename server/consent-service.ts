@@ -1,6 +1,13 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 
 import { consentRecords } from "../drizzle/schema";
+import {
+  objectStorageSequenceStore,
+  openDeletionRequest,
+  retrySignerDeletion,
+  runDeletion,
+  type SequenceStore,
+} from "./data-deletion-service";
 import { getDb } from "./db";
 
 /** Bump when the participant-facing consent text changes materially. */
@@ -60,12 +67,33 @@ export async function getCurrentConsent(signerId: number) {
   return row ?? null;
 }
 
-export async function grantConsent(input: {
-  signerId: number;
-  consentVersion: string;
-  scopes: ConsentScope[];
-}) {
+/**
+ * Thrown when a signer re-consents while deletion from an earlier withdrawal
+ * is still owed. Granting then would let the pending deletion - which works by
+ * signer, not by date - take the new contributions with it.
+ */
+export class DeletionPendingError extends Error {
+  constructor() {
+    super(
+      "Your earlier withdrawal is still being processed and your recordings are still " +
+        "being deleted. Please try again later.",
+    );
+    this.name = "DeletionPendingError";
+  }
+}
+
+export async function grantConsent(
+  input: {
+    signerId: number;
+    consentVersion: string;
+    scopes: ConsentScope[];
+  },
+  store: SequenceStore = objectStorageSequenceStore,
+) {
   const db = await requireDb();
+  const owed = await retrySignerDeletion(input.signerId, store);
+  if (owed && owed.status === "pending") throw new DeletionPendingError();
+
   // Supersede any standing grant so a signer never holds two live records.
   await db
     .update(consentRecords)
@@ -81,13 +109,28 @@ export async function grantConsent(input: {
   return { granted: true as const, consentVersion: input.consentVersion, scopes: input.scopes };
 }
 
-export async function withdrawConsent(signerId: number) {
+/**
+ * Withdraws consent and deletes the signer's research data.
+ *
+ * The withdrawal and the deletion request commit together, before any deletion
+ * is attempted, so a storage fault can delay deletion but never lose the
+ * withdrawal or the fact that deletion is owed. consent_records rows are kept
+ * as the audit trail. Calling this again retries an unfinished deletion.
+ */
+export async function withdrawConsent(
+  signerId: number,
+  store: SequenceStore = objectStorageSequenceStore,
+) {
   const db = await requireDb();
-  await db
-    .update(consentRecords)
-    .set({ withdrawnAt: new Date() })
-    .where(and(eq(consentRecords.signerId, signerId), isNull(consentRecords.withdrawnAt)));
-  return { granted: false as const };
+  const requestId = await db.transaction(async (tx) => {
+    await tx
+      .update(consentRecords)
+      .set({ withdrawnAt: new Date() })
+      .where(and(eq(consentRecords.signerId, signerId), isNull(consentRecords.withdrawnAt)));
+    return openDeletionRequest(tx, signerId);
+  });
+  const deletion = await runDeletion(requestId, store);
+  return { granted: false as const, deletion };
 }
 
 /** Capture is unreachable without a current grant. Throws otherwise. */

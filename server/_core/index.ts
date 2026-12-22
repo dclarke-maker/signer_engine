@@ -6,6 +6,7 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { registerSequenceUploadRoute } from "../sequence-upload";
+import { startDeletionRetrySweep } from "../data-deletion-service";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 
@@ -86,6 +87,10 @@ async function startServer() {
   server.listen(port, () => {
     console.log(`[api] server listening on port ${port}`);
   });
+
+  // Withdrawal deletes a signer's data at once; this finishes any deletion a
+  // storage fault left owed, so it is delayed rather than dropped.
+  if (process.env.DATABASE_URL) startDeletionRetrySweep();
 }
 
 startServer().catch(console.error);

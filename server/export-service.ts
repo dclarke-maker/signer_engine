@@ -10,6 +10,7 @@ import {
 import { corpusSeed } from "./corpus-seed";
 import { getDb } from "./db";
 import { CURRENT_CONSENT_VERSION } from "./consent-service";
+import { pendingDeletionSignerIds } from "./data-deletion-service";
 import type { CorpusCategory } from "../shared/corpus";
 import type { NmmType } from "../shared/workflow";
 import type { Split } from "./split-service";
@@ -121,6 +122,10 @@ export function exportManifest(input: ExportManifest): ExportManifest {
  * are no longer canonical, and `skipped` ones have no sequence. Signers without
  * a current consent grant are excluded here, in the query, so a withdrawal
  * cannot survive by being filtered downstream and forgotten.
+ *
+ * Withdrawal also deletes the signer's rows, so this filter is the second
+ * guard, not the only one: it covers a deletion still being retried after a
+ * storage fault. A signer with any deletion still owed is excluded outright.
  */
 export async function collectExportRows(): Promise<ExportRow[]> {
   const db = await getDb();
@@ -136,6 +141,9 @@ export async function collectExportRows(): Promise<ExportRow[]> {
       .filter((r) => r.version === CURRENT_CONSENT_VERSION)
       .map((r) => r.signerId),
   );
+
+  const owed = await pendingDeletionSignerIds();
+  for (const signerId of owed) consented.delete(signerId);
 
   const splits = new Map(
     (await db.select().from(splitAssignments)).map((r) => [r.signerId, r.split as Split]),

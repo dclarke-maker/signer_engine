@@ -17,7 +17,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "qr": "node scripts/generate_qr.mjs",
-    "export:corpus": "tsx scripts/export-corpus.ts"
+    "export:corpus": "tsx scripts/export-corpus.ts",
+    "deletions:retry": "tsx scripts/retry-withdrawal-deletions.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

@@ -124,6 +124,25 @@ It writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, one ELAN tier file pe
 
 Only `stored` sessions are exported. Superseded sessions are kept for audit but are no longer canonical, skipped prompts have no sequence, and signers without a current consent grant are excluded in the query - a withdrawal cannot survive by being filtered somewhere downstream and forgotten.
 
+## Withdrawal deletes data
+
+Withdrawing consent (Settings, `consent.withdraw`) deletes the signer's research data at once:
+
+| Deleted | Kept |
+| --- | --- |
+| Every object under `sequences/signer-<id>/` in object storage, including orphans an interrupted upload left without a row | `consent_records`, including `withdrawnAt` |
+| `capture_sessions`, `landmark_sequences`, `nmm_tags`, `translation_jobs` for that signer | `data_deletion_requests`: when deletion was asked for, when it finished, counts, last error |
+| `feedback_votes` and `qualitative_ratings` the signer cast, or that judge their translations | `signer_accounts`, `signer_sessions`, `signer_invitations` (identity, not research data) |
+| `split_assignments` | |
+
+The withdrawal and a `data_deletion_requests` row commit before any deletion is tried. Objects go first; research rows go only when every object is confirmed gone, so a storage fault leaves the request pending with its reason, never half-forgotten. The server retries pending requests every fifteen minutes and logs each one still short. To retry by hand after fixing storage, or to confirm nothing is owed before preparing a dataset:
+
+```bash
+DATABASE_URL=mysql://... pnpm deletions:retry   # exits 1 while anything is still owed
+```
+
+The export's consent filter stays as a second guard, and also excludes any signer with deletion still owed. A signer cannot re-consent while a deletion is owed, because that deletion works by signer and would take the new contributions with it.
+
 The command refuses to run without `DATABASE_URL`, says so plainly when there is nothing to export rather than writing three empty files, and warns loudly if any split ends up empty: metrics computed against an empty split are meaningless, and a silent zero would be reported as a result.
 
 ## Building the mobile client

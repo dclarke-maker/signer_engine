@@ -42,7 +42,10 @@ export default function ConsentScreen() {
       setError(
         /sign in|unauthor/i.test(message)
           ? "Your session has expired. Please sign in again, then give consent."
-          : "Your consent could not be recorded. Please check your connection and try again.",
+          : /still being (processed|deleted)/i.test(message)
+            ? "Your earlier withdrawal is still being processed and your recordings are still " +
+              "being deleted. You can give consent again once that has finished."
+            : "Your consent could not be recorded. Please check your connection and try again.",
       );
     }
   };
@@ -98,8 +101,9 @@ export default function ConsentScreen() {
             <Text style={styles.cardTitle}>Your choice</Text>
             <Text style={styles.cardBody}>
               Taking part is voluntary. You can skip any sentence, stop at any time, and withdraw
-              your consent from Settings. Withdrawing removes your contributions from the research
-              dataset.
+              your consent from Settings. If you withdraw, your recordings will be deleted and left
+              out of every dataset prepared after that. Results already published or a model
+              already trained cannot be changed.
             </Text>
           </View>
         </ScrollView>

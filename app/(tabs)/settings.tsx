@@ -24,14 +24,29 @@ export default function SettingsScreen() {
   const withdraw = trpc.consent.withdraw.useMutation();
   const signOut = trpc.signer.signOut.useMutation();
   const [confirming, setConfirming] = useState(false);
+  const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
   const endpoint = getApiBaseUrl() || "same origin as this app";
   const version = Constants.expoConfig?.version ?? "unknown";
 
   const confirmWithdraw = async () => {
-    await withdraw.mutateAsync();
-    await utils.consent.status.invalidate();
-    setConfirming(false);
+    setWithdrawError(null);
+    try {
+      const result = await withdraw.mutateAsync();
+      setWithdrawNotice(
+        result.deletion.status === "complete"
+          ? "Your consent is withdrawn and your recordings have been deleted."
+          : "Your consent is withdrawn. Some of your recordings could not be deleted yet; " +
+              "this is retried automatically until it succeeds.",
+      );
+      setConfirming(false);
+      await utils.consent.status.invalidate();
+    } catch {
+      setWithdrawError(
+        "Your withdrawal could not be recorded. Please check your connection and try again.",
+      );
+    }
   };
 
   const endSession = async () => {
@@ -68,20 +83,24 @@ export default function SettingsScreen() {
             <>
               <Text style={styles.cardText}>
                 You have agreed to take part under consent version{" "}
-                {consentQuery.data.consentVersion}. You can withdraw at any time; your contributions
-                are then excluded from the research dataset.
+                {consentQuery.data.consentVersion}. You can withdraw at any time; your recordings
+                are then deleted and left out of every dataset prepared after that. Results already
+                published or a model already trained cannot be changed.
               </Text>
               {confirming ? (
                 <View style={styles.confirmBlock}>
                   <Text style={styles.confirmText}>
-                    Withdraw consent and stop contributing to the study?
+                    Withdraw consent and delete your recordings? This cannot be undone.
                   </Text>
+                  {withdrawError ? <Text style={styles.confirmText}>{withdrawError}</Text> : null}
                   <Pressable
                     disabled={withdraw.isPending}
                     onPress={confirmWithdraw}
                     style={({ pressed }) => [styles.dangerButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.dangerButtonText}>Yes, withdraw my consent</Text>
+                    <Text style={styles.dangerButtonText}>
+                      Yes, withdraw and delete my recordings
+                    </Text>
                   </Pressable>
                   <Pressable
                     onPress={() => setConfirming(false)}
@@ -99,11 +118,19 @@ export default function SettingsScreen() {
                 </Pressable>
               )}
             </>
+          ) : consentQuery.data?.deletionPending ? (
+            <Text style={styles.cardText}>
+              {withdrawNotice ??
+                "Your consent is withdrawn. Some of your recordings are still being deleted; " +
+                  "this is retried automatically until it succeeds."}
+            </Text>
           ) : (
             <>
               <Text style={styles.cardText}>
-                You have not agreed to take part yet. Consent is required before any sample can be
-                collected.
+                {withdrawNotice
+                  ? `${withdrawNotice} `
+                  : "You have not agreed to take part yet. "}
+                Consent is required before any sample can be collected.
               </Text>
               {signerQuery.data ? (
                 <Pressable
